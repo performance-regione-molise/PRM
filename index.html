@@ -2631,6 +2631,53 @@ window._archiveEdit=function(id){
   window.dispatchEvent(new Event("adminEdit"));
 };
 
+// ── Assessment da parte dell'admin (sezione Archivio) ──
+window._archiveAssess=function(id,status){
+  var subs=window._SUBS;
+  var en=subs.filter(function(s){return s.id===id})[0];
+  if(!en){alert("Scheda non trovata");return}
+  var cod=(en.data&&en.data.codice)||en.id;
+  if(status===null){
+    if(!confirm("Rimuovere l'esito di assessment dalla scheda "+cod+"?"))return;
+  }
+  var now=new Date().toISOString();
+  var updated=subs.map(function(s){
+    if(s.id!==id)return s;
+    return Object.assign({},s,{data:Object.assign({},s.data,{
+      assessmentStatus:status,
+      assessmentDate:status?now:"",
+      assessmentBy:status?"admin":""
+    })});
+  });
+  window._save(updated);
+  var ch=updated.filter(function(s){return s.id===id})[0];
+  if(ch)try{window._cloudSaveEntry(ch)}catch(e){}
+  window.dispatchEvent(new Event("subsRepaired"));
+};
+
+// Assessment massivo sulle schede attualmente filtrate in Archivio
+window._archiveAssessBulk=function(ids,status){
+  if(!ids||!ids.length){alert("Nessuna scheda da aggiornare");return 0}
+  var lbl=status==="confirmed"?"Confermata":status==="modified_confirmed"?"Modificata e confermata":"nessun esito";
+  if(!confirm("Applicare l'esito \""+lbl+"\" a "+ids.length+" schede?\n\nL'operazione riguarda tutte le schede attualmente elencate."))return 0;
+  var idSet={};ids.forEach(function(i){idSet[i]=true});
+  var now=new Date().toISOString();
+  var changed=[];
+  var updated=window._SUBS.map(function(s){
+    if(!idSet[s.id])return s;
+    var ns=Object.assign({},s,{data:Object.assign({},s.data,{
+      assessmentStatus:status,
+      assessmentDate:status?now:"",
+      assessmentBy:status?"admin":""
+    })});
+    changed.push(ns);return ns;
+  });
+  window._save(updated);
+  changed.forEach(function(e){try{window._cloudSaveEntry(e)}catch(err){}});
+  window.dispatchEvent(new Event("subsRepaired"));
+  return changed.length;
+};
+
 // Event delegation for archive buttons
 document.addEventListener("click",function(evt){
   var b=evt.target;if(!b.dataset||!b.dataset.act||!b.dataset.eid)return;
@@ -2640,6 +2687,9 @@ document.addEventListener("click",function(evt){
   else if(a==="xls")window._archiveXLS(id);
   else if(a==="del")window._archiveDel(id);
   else if(a==="edit")window._archiveEdit(id);
+  else if(a==="ass_conf")window._archiveAssess(id,"confirmed");
+  else if(a==="ass_mod")window._archiveAssess(id,"modified_confirmed");
+  else if(a==="ass_reset")window._archiveAssess(id,null);
 });
 
 // ════════════════════════════════════════════════
@@ -3935,6 +3985,13 @@ function App(){
 
   var flash=function(m,t){setToast({m:m,t:t||"ok"});setTimeout(function(){setToast(null)},3000)};
 
+  // Aggiorna la vista dopo un assessment o un riallineamento eseguito dall'admin
+  useEffect(function(){
+    var h2=function(){setSubs((window._SUBS||[]).slice())};
+    window.addEventListener("subsRepaired",h2);
+    return function(){window.removeEventListener("subsRepaired",h2)};
+  },[]);
+
   // Conteggio salvataggi cloud falliti (per il pulsante di reinvio)
   var _nf=useState(0),nFailed=_nf[0],setNFailed=_nf[1];
   useEffect(function(){
@@ -4284,6 +4341,12 @@ function App(){
     archHTML+='<button data-act="pdfweb" data-eid="'+e.id+'" style="padding:3px 8px;font-size:10px;font-weight:600;background:#e8f0fe;color:#003366;border:1.5px solid #003366;border-radius:3px;cursor:pointer">PDF Web</button>';
     archHTML+='<button data-act="xls" data-eid="'+e.id+'" style="padding:3px 8px;font-size:10px;font-weight:600;background:#fff;color:#008758;border:1.5px solid #008758;border-radius:3px;cursor:pointer">XLS</button>';
     archHTML+='<button data-act="edit" data-eid="'+e.id+'" style="padding:3px 8px;font-size:10px;font-weight:600;background:#e8f0fe;color:#0066cc;border:1.5px solid #0066cc;border-radius:3px;cursor:pointer">Modifica</button>';
+    if(e.data&&e.data.assessmentStatus){
+      archHTML+='<button data-act="ass_reset" data-eid="'+e.id+'" title="Rimuovi l\'esito di assessment" style="padding:3px 8px;font-size:10px;background:#f5f5f5;color:#888;border:1px solid #bdbdbd;border-radius:3px;cursor:pointer">Annulla ass.</button>';
+    }else{
+      archHTML+='<button data-act="ass_conf" data-eid="'+e.id+'" title="Segna come Confermata" style="padding:3px 8px;font-size:10px;font-weight:600;background:#e8f5e9;color:#2e7d32;border:1.5px solid #66bb6a;border-radius:3px;cursor:pointer">Conferma</button>';
+      archHTML+='<button data-act="ass_mod" data-eid="'+e.id+'" title="Segna come Modificata e confermata" style="padding:3px 8px;font-size:10px;font-weight:600;background:#fff3e0;color:#e65100;border:1.5px solid #ff9800;border-radius:3px;cursor:pointer">Mod.+Conf.</button>';
+    }
     archHTML+='<button data-act="del" data-eid="'+e.id+'" style="padding:3px 8px;font-size:10px;background:none;border:1px solid #d9364f;border-radius:3px;color:#d9364f;cursor:pointer" title="Elimina questa scheda">Elimina</button>';
     archHTML+='</div></div></div>';
   })}
@@ -4652,7 +4715,30 @@ function App(){
           h("button",{className:"tb"+(aTab==="admin_piano"?" ac":""),onClick:function(){setATab("admin_piano")}},"\uD83D\uDCC5 Piano")
         ),
         aTab==="dashboard"?(subs.length?h(Dash,{subs:subs}):h("div",{className:"cd",style:{textAlign:"center",padding:40}},"Compila almeno una scheda")):null,
-        aTab==="list"?(subs.length?h("div",{dangerouslySetInnerHTML:{__html:archHTML}}):h("div",{className:"cd",style:{textAlign:"center",padding:40}},"Nessuna scheda")):null,
+        aTab==="list"?(subs.length?h("div",null,
+          (function(){
+            var nConf=subs.filter(function(e){return e.data&&e.data.assessmentStatus==="confirmed"}).length;
+            var nMod=subs.filter(function(e){return e.data&&e.data.assessmentStatus==="modified_confirmed"}).length;
+            var pend=subs.filter(function(e){return e.data&&!e.data.assessmentStatus});
+            return h("div",{className:"cd",style:{padding:"8px 12px",marginBottom:8,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}},
+              h("span",{style:{fontSize:12,fontWeight:700,color:"#003366"}},"Assessment:"),
+              h("span",{style:{fontSize:11,padding:"2px 8px",borderRadius:10,background:"#e8f5e9",color:"#2e7d32",border:"1px solid #66bb6a",fontWeight:600}},nConf+" Confermate"),
+              h("span",{style:{fontSize:11,padding:"2px 8px",borderRadius:10,background:"#fff3e0",color:"#e65100",border:"1px solid #ff9800",fontWeight:600}},nMod+" Modificate"),
+              h("span",{style:{fontSize:11,padding:"2px 8px",borderRadius:10,background:"#f5f5f5",color:"#757575",border:"1px solid #bdbdbd",fontWeight:600}},pend.length+" senza esito"),
+              h("span",{style:{flex:1}}),
+              pend.length?h("button",{onClick:function(){
+                var n=window._archiveAssessBulk(pend.map(function(e){return e.id}),"confirmed");
+                if(n)flash(n+" schede confermate");
+              },title:"Segna come Confermate tutte le schede prive di esito",style:{padding:"4px 10px",fontSize:10,fontWeight:600,background:"#e8f5e9",color:"#2e7d32",border:"1.5px solid #66bb6a",borderRadius:3,cursor:"pointer"}},"Conferma tutte le mancanti"):null,
+              (nConf+nMod)?h("button",{onClick:function(){
+                var done=subs.filter(function(e){return e.data&&e.data.assessmentStatus});
+                var n=window._archiveAssessBulk(done.map(function(e){return e.id}),null);
+                if(n)flash("Esito rimosso da "+n+" schede");
+              },title:"Rimuove l'esito di assessment da tutte le schede",style:{padding:"4px 10px",fontSize:10,background:"#f5f5f5",color:"#888",border:"1px solid #bdbdbd",borderRadius:3,cursor:"pointer"}},"Azzera tutti gli esiti"):null
+            );
+          })(),
+          h("div",{dangerouslySetInnerHTML:{__html:archHTML}})
+        ):h("div",{className:"cd",style:{textAlign:"center",padding:40}},"Nessuna scheda")):null,
 
         // ── TAB UTENTI ──
         aTab==="users"?h("div",null,

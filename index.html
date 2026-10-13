@@ -1701,16 +1701,31 @@ window._exportAll=function(){
 
 // ══ Helper condivisi per la generazione dei PDF (frontespizio, indice, collegamenti) ══
   // Helper: genera frontespizio + indice
-  window._mkFrontIndex=function(doc,sorted){
+  // opts.assessment = true -> frontespizio della raccolta di Assessment (caratteri piu grandi + titolo dedicato)
+  window._mkFrontIndex=function(doc,sorted,opts){
+    opts=opts||{};
+    var isAss=!!opts.assessment;
+    var piano=window.PIANO_CORRENTE||"2026-2028";
     // ── FRONTESPIZIO (bianco) ──
     doc.setDrawColor(0,51,102);doc.setLineWidth(1.5);doc.rect(8,8,281,194);
     try{doc.addImage(window.LOGO_MD,"PNG",128,25,40,40)}catch(e){}
-    doc.setTextColor(0,51,102);doc.setFontSize(20);doc.setFont("helvetica","bold");
+    doc.setTextColor(0,51,102);doc.setFontSize(isAss?25:20);doc.setFont("helvetica","bold");
     doc.text("REGIONE MOLISE",148,80,{align:"center"});
-    doc.setFontSize(13);doc.setFont("helvetica","normal");doc.setTextColor(0);
-    doc.text("Piano della Performance Organizzativa",148,100,{align:"center"});
-    doc.text("delle strutture della Giunta Regionale",148,109,{align:"center"});
-    doc.text("per il ciclo di programmazione 2026-2028",148,118,{align:"center"});
+    doc.setFontSize(isAss?15:13);doc.setFont("helvetica","normal");doc.setTextColor(0);
+    if(isAss){
+      doc.text("Piano della Performance Organizzativa",148,102,{align:"center"});
+      doc.text("delle strutture della Giunta Regionale",148,112,{align:"center"});
+      doc.text("per il ciclo di programmazione "+piano,148,122,{align:"center"});
+      // Titolo dedicato alla raccolta di Assessment
+      doc.setDrawColor(0,51,102);doc.setLineWidth(0.4);doc.line(78,136,218,136);
+      doc.setTextColor(0,51,102);doc.setFontSize(17);doc.setFont("helvetica","bold");
+      doc.text("ASSESSMENT del Piano degli obiettivi "+piano.replace(/-/g,"/"),148,150,{align:"center"});
+    }else{
+      doc.text("Piano della Performance Organizzativa",148,100,{align:"center"});
+      doc.text("delle strutture della Giunta Regionale",148,109,{align:"center"});
+      doc.text("per il ciclo di programmazione 2026-2028",148,118,{align:"center"});
+    }
+    doc.setFont("helvetica","normal");
     doc.setFontSize(9);doc.setTextColor(100);
     doc.text("Direzione Generale Servizio di Supporto al Direttore Generale",287,195,{align:"right"});
     // ── INDICE strutturato per Area > Servizio ──
@@ -1758,10 +1773,10 @@ window._exportAll=function(){
     return linkMap;
   };
   // Generate PDFs with hyperlinks
-  window._doExportPDF=function(sorted,mkFn,filename){
+  window._doExportPDF=function(sorted,mkFn,filename,opts){
     try{
       var doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
-      var linkMap=window._mkFrontIndex(doc,sorted);
+      var linkMap=window._mkFrontIndex(doc,sorted,opts);
       var indexPages=doc.getNumberOfPages(); // pages used by frontispiece+index
       // Generate schede and track starting page for each entry
       var entryPages=[];
@@ -1921,7 +1936,7 @@ window._exportAssessmentPDF=function(useWeb){
   var nNone=sorted.length-assessed.length;
   // Stessa pipeline del Pacchetto Formale: frontespizio + indice con collegamenti ipertestuali
   window._doExportPDF(sorted,useWeb?window._mkPDFweb:window._mkPDF,
-    "Schede_Assessment_"+new Date().toISOString().slice(0,10)+".pdf");
+    "Schede_Assessment_"+new Date().toISOString().slice(0,10)+".pdf",{assessment:true});
   alert("PDF Assessment scaricato!\n\n"+sorted.length+" schede totali:\n- "+nConf+" Confermate\n- "+nMod+" Modificate e confermate\n- "+nNone+" senza etichetta (nessun assessment)");
 };
 

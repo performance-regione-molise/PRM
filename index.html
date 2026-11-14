@@ -45,7 +45,7 @@ button{font-family:inherit}
 // Ogni operazione (add/update/delete) via GET individuale
 // ════════════════════════════════════════════════
 window.API_URL = "https://script.google.com/macros/s/AKfycbybSKX7cyn4eQfOHkQc6MNt7TlGpk4buQEO1XPuY17EiC5EzH-WitygEcJWqpjeimSDxw/exec"; // <── INCOLLA QUI IL TUO URL
-window.PRM_VERSION = "2.12-inlineps-20260525";console.log("[PRM] Versione: "+window.PRM_VERSION);
+window.PRM_VERSION = "2.13-orfani-20261114";console.log("[PRM] Versione: "+window.PRM_VERSION);
 // PDF text sanitizer: replace Unicode chars unsupported by jsPDF default font
 window._ps=function(t){if(!t)return t||"";t=typeof t.normalize==="function"?t.normalize("NFKC"):t;t=t.replace(/₀/g,"0").replace(/₁/g,"1").replace(/₂/g,"2").replace(/₃/g,"3").replace(/₄/g,"4").replace(/₅/g,"5").replace(/₆/g,"6").replace(/₇/g,"7").replace(/₈/g,"8").replace(/₉/g,"9").replace(/⁰/g,"0").replace(/¹/g,"1").replace(/²/g,"2").replace(/³/g,"3").replace(/⁴/g,"4").replace(/⁵/g,"5").replace(/⁶/g,"6").replace(/⁷/g,"7").replace(/⁸/g,"8").replace(/⁹/g,"9").replace(/–/g,"-").replace(/—/g,"-").replace(/\u2011/g,"-").replace(/\u2018/g,"'").replace(/\u2019/g,"'").replace(/\u201C/g,'"').replace(/\u201D/g,'"').replace(/…/g,"...").replace(/≤/g,"<=").replace(/≥/g,">=").replace(/≠/g,"!=").replace(/±/g,"+/-").replace(/\u00A0/g," ").replace(/\u200B/g,"").replace(/\u2192/g,"->").replace(/\u2714/g,"V").replace(/\uFFFD/g,"").replace(/\u2022/g,"-").replace(/\u2030/g,"o/oo").replace(/\u00D7/g,"x").replace(/\u20AC/g,"EUR").replace(/[^\x20-\x7E\xA0-\xFF\n]/g,"");var r="";for(var i=0;i<t.length;i++){var c=t.charCodeAt(i);if((c>=32&&c<=126)||(c>=160&&c<=255)||c===10)r+=t.charAt(i)}return r};
 
@@ -1680,7 +1680,11 @@ window._archivePDF=function(id){var e=window._SUBS.filter(function(s){return s.i
 window._archivePDFweb=function(id){var e=window._SUBS.filter(function(s){return s.id===id})[0];if(e)try{window._mkPDFweb(e)}catch(err){alert("Errore PDF web: "+err.message)}};
 window._archiveXLS=function(id){var e=window._SUBS.filter(function(s){return s.id===id})[0];if(e)try{window._mkXLS(e)}catch(err){alert("Errore XLS: "+err.message)}};
 window._archiveDel=function(id){
-  if(!confirm("Eliminare questa scheda?"))return;
+  var _en=(window._SUBS||[]).filter(function(s){return s.id===id})[0];
+  var _kids=_en&&_en.type==="strategic"?(window._SUBS||[]).filter(function(s){return s.type==="operative"&&s.parentId===id}):[];
+  var _msg="Eliminare questa scheda?";
+  if(_kids.length)_msg="Eliminare questa scheda strategica?\n\nAttenzione: ha "+_kids.length+" obiettivi operativi collegati ("+_kids.map(function(k){return k.data.codice||"?"}).join(", ")+").\nNon verranno eliminati: li troverai in Compilazione, nel servizio "+_en.serviceCode+", nella sezione \"Obiettivi operativi senza strategico di riferimento\", da dove potrai collegarli a un altro strategico o eliminarli.";
+  if(!confirm(_msg))return;
   // Segna come eliminato (impedisce ri-push da qualsiasi browser)
   window._deletedIds[id]=true;
   window._pushedIds[id]=true;
@@ -2490,7 +2494,13 @@ window._exportOVPpiao=function(){
   }catch(err){alert("Errore generazione PDF PIAO:\n"+err.message+"\n\nRiga: "+(err.stack||"").split("\n").slice(0,3).join("\n"));console.error("PIAO PDF error:",err)}
 };
 
-window._exportReport=function(){
+// Etichetta dello stato di assessment per i report Excel
+window._assessmentReportLabel=function(st){
+  return st==="confirmed"?"Confermato":st==="modified_confirmed"?"Modificato e confermato":"Nessun assessment";
+};
+// opts.assessment = true -> Report di Assessment: stesso report con la colonna Stato_Assessment
+window._exportReport=function(opts){
+  opts=opts||{};var isAss=!!opts.assessment;
   var subs=window._SUBS;var ovps=window._loadOVP()||[];
   if(!subs.length){alert("Nessun dato");return}
   var wb=XLSX.utils.book_new();
@@ -2499,9 +2509,13 @@ window._exportReport=function(){
   window.AREAS.forEach(function(area){area.svcs.forEach(function(sv){
     subs.filter(function(e){return e.serviceCode===sv.code}).forEach(function(e){sorted.push(e)})
   })});
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sorted.map(function(e){var d=e.data;return{
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sorted.map(function(e){var d=e.data;
+    var row={
     Tipo:e.type==="strategic"?"STR":"OPR",Area:e.areaCode,Area_Nome:e.areaName,Servizio:e.serviceCode,Servizio_Nome:e.serviceName,
-    Codice:d.codice,Obiettivo:d.nome,Descrizione:d.descrizione||"",Peso:(d.peso||"")+"%",
+    Codice:d.codice,Obiettivo:d.nome};
+    if(isAss)row.Stato_Assessment=window._assessmentReportLabel(d.assessmentStatus);
+    return Object.assign(row,{
+    Descrizione:d.descrizione||"",Peso:(d.peso||"")+"%",
     Tipo_AB:d.tipoAB==="A"?"Specifico TRASVERSALE/DI FUNZIONAMENTO":d.tipoAB==="B"?"DI POLICY":"",
     Cod_Missione:d.missione||"",Missione:window._misFull(d.missione),Cod_Programma:d.programma||"",Programma:window._proFull(d.programma),
     Dimensione_VP:Array.isArray(d.natura)?d.natura.join("; "):d.natura||"",Impatto:(d.impatto||[]).join("; "),
@@ -2510,7 +2524,7 @@ window._exportReport=function(){
     Rischio:d.rischio||"",Livello_Rischio:d.rischioLivello||"",
     Stakeholders:(d.stakeholders||[]).join("; "),OVP_Rif:d.ovpRef||"",
     Autore:e.createdBy||"",Data_Creazione:e.createdAt||""
-  }})),"Riepilogo_Generale");
+  })})),"Riepilogo_Generale");
   // Foglio 2: Distribuzione Missioni
   var misC={};subs.filter(function(s){return s.type==="strategic"}).forEach(function(x){
     var mc=x.data.missione;if(mc){var k=window._misFull(mc);misC[k]=(misC[k]||0)+1}
@@ -2546,9 +2560,15 @@ window._exportReport=function(){
     {Indicatore:"Con Fonte",Valore:subs.filter(function(x){return x.data.fonte}).length+"/"+subs.length},
     {Indicatore:"OVP definiti",Valore:ovps.length},{Indicatore:"Utenti registrati",Valore:JSON.parse(localStorage.getItem("ppo_users")||"[]").length}
   ];
+  var nC=0,nM=0;
+  if(isAss){
+    sorted.forEach(function(x){var s=x.data.assessmentStatus;if(s==="confirmed")nC++;else if(s==="modified_confirmed")nM++});
+    stats.push({Indicatore:"Assessment - Confermato",Valore:nC},{Indicatore:"Assessment - Modificato e confermato",Valore:nM},{Indicatore:"Assessment - Nessun assessment",Valore:sorted.length-nC-nM});
+  }
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(stats),"Statistiche");
-  XLSX.writeFile(wb,"Report_Performance_"+new Date().toISOString().slice(0,10)+".xlsx");
-  alert("Report strutturato esportato!\n\n6 fogli: Riepilogo Generale, Distribuzione Missioni, Distribuzione Programmi, Copertura Servizi, OVP Indicatori, Statistiche");
+  XLSX.writeFile(wb,(isAss?"Report_Assessment_":"Report_Performance_")+new Date().toISOString().slice(0,10)+".xlsx");
+  if(isAss)alert("Report Assessment esportato!\n\n"+sorted.length+" schede nel foglio Riepilogo Generale, con la colonna Stato_Assessment:\n- "+nC+" Confermato\n- "+nM+" Modificato e confermato\n- "+(sorted.length-nC-nM)+" Nessun assessment");
+  else alert("Report strutturato esportato!\n\n6 fogli: Riepilogo Generale, Distribuzione Missioni, Distribuzione Programmi, Copertura Servizi, OVP Indicatori, Statistiche");
 };
 
 window._exportIndicatori=function(){
@@ -4073,10 +4093,24 @@ function App(){
     setSvc(s);setV("service");window.scrollTo(0,0);
   };
 
-  // Get objectives for current service (non-admin sees only own cards)
-  var _isAdmin=logged||curAuthor==="admin";
-  var svcStrs=svc?subs.filter(function(s){return s.type==="strategic"&&s.serviceCode===svc.code&&(_isAdmin||s.author===curAuthor||s.data.author===curAuthor||s.createdBy===curAuthor)}):[];
+  // Get objectives for current service (non-admin sees only own cards, admin sees everything)
+  var _isAdmin=logged||String(curAuthor||"").trim().toLowerCase()==="admin";
+  var _isMine=function(s){return s.author===curAuthor||(s.data&&s.data.author===curAuthor)||s.createdBy===curAuthor};
+  var svcStrs=svc?subs.filter(function(s){return s.type==="strategic"&&s.serviceCode===svc.code&&(_isAdmin||_isMine(s))}):[];
   var strWeightSum=0;svcStrs.forEach(function(s){if(s&&s.data)strWeightSum+=parseFloat(s.data.peso)||0});
+  // Operativi del servizio che non comparirebbero sotto nessuno strategico visibile
+  // (strategico eliminato o perso, di un altro servizio, oppure di un altro autore):
+  // vengono mostrati in una sezione dedicata, cosi nessuna scheda resta invisibile.
+  var _svcStrIds={};svcStrs.forEach(function(s){_svcStrIds[s.id]=true});
+  var svcOrphans=svc?subs.filter(function(s){return s.type==="operative"&&s.serviceCode===svc.code&&!_svcStrIds[s.parentId]&&(_isAdmin||_isMine(s))}):[];
+  var _svcOprShown=svcOrphans.length;svcStrs.forEach(function(st){_svcOprShown+=subs.filter(function(s){return s.type==="operative"&&s.parentId===st.id}).length});
+  var orphanReason=function(o){
+    if(!o.parentId)return "Nessuno strategico collegato";
+    var p=subs.filter(function(s){return s.id===o.parentId})[0];
+    if(!p)return "Lo strategico a cui era collegato non esiste piu"+(o.data&&o.data.stratRif?" (era "+o.data.stratRif+")":"");
+    if(p.serviceCode!==o.serviceCode)return "Collegato allo strategico "+(p.data.codice||"")+" del servizio "+p.serviceCode;
+    return "Collegato allo strategico "+(p.data.codice||"")+" di un altro autore";
+  };
 
   // ── Credential flow ──
   // User registry (stored alongside data)
@@ -4252,6 +4286,59 @@ function App(){
     askCredEdit(en,function(name,hash){
       setFType(en.type);setFData(Object.assign({},en.data));setFEditId(en.id);setFParentStr(en.parentId||null);setV("form");
     });
+  };
+  // Collega un operativo a uno strategico del servizio (stesse credenziali richieste per la modifica)
+  var relinkOpr=function(opr,strId){
+    var st=subs.filter(function(s){return s.id===strId})[0];
+    if(!st)return;
+    if(!confirm("Collegare l'obiettivo operativo "+(opr.data.codice||"")+" allo strategico "+(st.data.codice||"")+"?\n\n"+(st.data.nome||"").substring(0,120)))return;
+    askCredEdit(opr,function(name){
+      var now=new Date().toISOString();
+      var cur=window._SUBS||subs;
+      var changed=null;
+      var up=cur.map(function(s){
+        if(s.id!==opr.id)return s;
+        changed=Object.assign({},s,{
+          parentId:st.id,
+          data:Object.assign({},s.data,{stratRif:st.data.codice||"",stratRifDesc:st.data.nome||""}),
+          lastModifiedBy:name||(logged?"admin":curAuthor),
+          lastModifiedAt:now
+        });
+        return changed;
+      });
+      setSubs(up);window._save(up);
+      if(changed)window._cloudSaveEntry(changed);
+      flash("Operativo "+(opr.data.codice||"")+" collegato a "+(st.data.codice||"strategico"));
+    });
+  };
+  // Riga di un obiettivo operativo nella vista servizio (orphan = motivo per cui non e sotto uno strategico)
+  var oprRow=function(opr,orphan){
+    return h("div",{key:opr.id,style:{padding:"5px 8px",marginBottom:3,background:orphan?"#fffaf0":"#f8faf8",borderRadius:3,borderLeft:"3px solid "+(orphan?"#e67e22":"#008758")}},
+      h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center"}},
+        h("div",{style:{flex:1}},
+          h("span",{className:"tag tag-opr",style:{marginRight:6}},"OPR"),
+          h("span",{style:{fontFamily:"monospace",fontSize:11,fontWeight:700}},opr.data.codice),
+          h("span",{style:{fontSize:11,marginLeft:6}},(opr.data.peso===undefined||opr.data.peso===""?"-":opr.data.peso)+"%"),
+          h("span",{style:{fontSize:11,color:"#5c6f82",marginLeft:8}},(opr.data.nome||"").substring(0,orphan?90:50)),
+          opr.data.assessmentStatus?(function(){var _oc=window._assessmentColor(opr.data.assessmentStatus);return h("span",{style:{marginLeft:6,padding:"1px 6px",borderRadius:8,fontSize:8,fontWeight:600,background:_oc.bg,color:_oc.color,border:"1px solid "+_oc.border}},window._assessmentLabel(opr.data.assessmentStatus))})():null,
+          _isAdmin&&(opr.createdBy||opr.author)?h("span",{style:{fontSize:9,color:"#008758",marginLeft:8}},"Autore: "+(opr.createdBy||opr.author)):null
+        ),
+        h("div",{style:{display:"flex",gap:2}},
+          h("button",{onClick:function(){editEntry(opr)},style:{padding:"2px 6px",fontSize:9,background:"#e6f4ed",border:"1px solid #008758",borderRadius:3,color:"#008758",cursor:"pointer"}},"Mod"),
+          h("button",{onClick:function(){try{window._mkPDF(opr)}catch(e){}},style:{padding:"2px 6px",fontSize:9,background:"#fff",border:"1px solid #0066cc",borderRadius:3,color:"#0066cc",cursor:"pointer"}},"PDF"),
+          h("button",{onClick:function(){try{window._mkPDFweb(opr)}catch(e){}},style:{padding:"2px 6px",fontSize:9,background:"#e8f0fe",border:"1px solid #003366",borderRadius:3,color:"#003366",cursor:"pointer"}},"Web"),
+          h("button",{onClick:function(){if(confirm("Eliminare questo obiettivo operativo?")){var up=subs.filter(function(s){return s.id!==opr.id});setSubs(up);window._save(up);window._cloudDeleteEntry(opr.id);window._deletedIds[opr.id]=true}},style:{padding:"2px 6px",fontSize:9,background:"#fff0f0",border:"1px solid #d9364f",borderRadius:3,color:"#d9364f",cursor:"pointer"}},"Elimina"),
+          h("button",{onClick:function(){try{window._mkXLS(opr)}catch(e){}},style:{padding:"2px 6px",fontSize:9,background:"#fff",border:"1px solid #008758",borderRadius:3,color:"#008758",cursor:"pointer"}},"XLS")
+        )
+      ),
+      orphan?h("div",{style:{display:"flex",alignItems:"center",gap:8,marginTop:4,flexWrap:"wrap"}},
+        h("span",{style:{fontSize:10,color:"#b35900"}},orphan),
+        svcStrs.length?h("select",{value:"",onChange:function(e){if(e.target.value)relinkOpr(opr,e.target.value)},style:{fontSize:10,padding:"2px 4px",border:"1px solid #e67e22",borderRadius:3,background:"#fff",color:"#333",maxWidth:320}},
+          h("option",{value:""},"Collega a uno strategico..."),
+          svcStrs.map(function(st){return h("option",{key:st.id,value:st.id},(st.data.codice||"")+" - "+(st.data.nome||"").substring(0,60))})
+        ):null
+      ):null
+    );
   };
 
   // Save form
@@ -4633,7 +4720,7 @@ function App(){
         h("div",{style:{display:"flex",gap:8,marginBottom:12}},
           h("div",{className:"kc",style:{flex:1}},h("div",{style:{fontSize:22,fontWeight:700,color:strWeightSum===100?"#008758":strWeightSum>100?"#d9364f":"#b8860b"}},strWeightSum+"%"),h("div",{style:{fontSize:10,color:"#5c6f82"}},"Peso STR totale (deve essere 100)")),
           h("div",{className:"kc",style:{flex:1}},h("div",{style:{fontSize:22,fontWeight:700,color:"#0066cc"}},svcStrs.length),h("div",{style:{fontSize:10,color:"#5c6f82"}},"Ob. Strategici")),
-          h("div",{className:"kc",style:{flex:1}},h("div",{style:{fontSize:22,fontWeight:700,color:"#008758"}},subs.filter(function(s){return s.type==="operative"&&s.serviceCode===svc.code}).length),h("div",{style:{fontSize:10,color:"#5c6f82"}},"Ob. Operativi"))
+          h("div",{className:"kc",style:{flex:1}},h("div",{style:{fontSize:22,fontWeight:700,color:"#008758"}},_svcOprShown),h("div",{style:{fontSize:10,color:"#5c6f82"}},"Ob. Operativi"))
         ),
 
         strWeightSum!==100&&svcStrs.length?h("div",{className:"warn",style:{marginBottom:10}},"Attenzione: la somma dei pesi degli obiettivi strategici e' "+strWeightSum+"% (deve essere 100%)"):null,
@@ -4669,26 +4756,20 @@ function App(){
                 h("div",{style:{fontSize:11,fontWeight:600,color:"#5c6f82"}},"Ob. Operativi ("+oprs.length+") - Peso: "+oprWeightSum+"% / "+strPeso+"%"),
                 oprWeightSum!==strPeso&&oprs.length?h("span",{style:{fontSize:10,color:"#d9364f",fontWeight:600}},"(deve essere "+strPeso+"%)"):null
               ),
-              oprs.map(function(opr){return h("div",{key:opr.id,style:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 8px",marginBottom:3,background:"#f8faf8",borderRadius:3,borderLeft:"3px solid #008758"}},
-                h("div",{style:{flex:1}},
-                  h("span",{className:"tag tag-opr",style:{marginRight:6}},"OPR"),
-                  h("span",{style:{fontFamily:"monospace",fontSize:11,fontWeight:700}},opr.data.codice),
-                  h("span",{style:{fontSize:11,marginLeft:6}},opr.data.peso+"%"),
-                  h("span",{style:{fontSize:11,color:"#5c6f82",marginLeft:8}},(opr.data.nome||"").substring(0,50)),
-                  opr.data.assessmentStatus?(function(){var _oc=window._assessmentColor(opr.data.assessmentStatus);return h("span",{style:{marginLeft:6,padding:"1px 6px",borderRadius:8,fontSize:8,fontWeight:600,background:_oc.bg,color:_oc.color,border:"1px solid "+_oc.border}},window._assessmentLabel(opr.data.assessmentStatus))})():null
-                ),
-                h("div",{style:{display:"flex",gap:2}},
-                  h("button",{onClick:function(){editEntry(opr)},style:{padding:"2px 6px",fontSize:9,background:"#e6f4ed",border:"1px solid #008758",borderRadius:3,color:"#008758",cursor:"pointer"}},"Mod"),
-                  h("button",{onClick:function(){try{window._mkPDF(opr)}catch(e){}},style:{padding:"2px 6px",fontSize:9,background:"#fff",border:"1px solid #0066cc",borderRadius:3,color:"#0066cc",cursor:"pointer"}},"PDF"),
-                  h("button",{onClick:function(){try{window._mkPDFweb(opr)}catch(e){}},style:{padding:"2px 6px",fontSize:9,background:"#e8f0fe",border:"1px solid #003366",borderRadius:3,color:"#003366",cursor:"pointer"}},"Web"),
-                  h("button",{onClick:function(){if(confirm("Eliminare questo obiettivo operativo?")){var up=subs.filter(function(s){return s.id!==opr.id});setSubs(up);window._save(up);window._cloudDeleteEntry(opr.id);window._deletedIds[opr.id]=true}},style:{padding:"2px 6px",fontSize:9,background:"#fff0f0",border:"1px solid #d9364f",borderRadius:3,color:"#d9364f",cursor:"pointer"}},"Elimina"),
-                  h("button",{onClick:function(){try{window._mkXLS(opr)}catch(e){}},style:{padding:"2px 6px",fontSize:9,background:"#fff",border:"1px solid #008758",borderRadius:3,color:"#008758",cursor:"pointer"}},"XLS")
-                )
-              )}),
+              oprs.map(function(opr){return oprRow(opr,null)}),
               h("button",{onClick:function(){newOpr(str)},style:{padding:"5px 10px",fontSize:11,background:"#008758",color:"#fff",border:"none",borderRadius:3,cursor:"pointer",fontWeight:600,marginTop:4}},"+  Nuovo Ob. Operativo")
             )
           );
         }),
+
+        // Operativi che non risultano sotto nessuno strategico visibile: prima restavano invisibili
+        svcOrphans.length?h("div",{className:"cd",style:{marginBottom:10,overflow:"hidden",border:"1px solid #f0c27b"}},
+          h("div",{style:{padding:"10px 14px",background:"#fff3e0",borderBottom:"1px solid #f0c27b"}},
+            h("div",{style:{fontSize:12,fontWeight:700,color:"#b35900"}},"Obiettivi operativi senza strategico di riferimento ("+svcOrphans.length+")"),
+            h("div",{style:{fontSize:10,color:"#7a4a00",marginTop:2}},"Lo strategico a cui erano collegati non e piu disponibile in questo servizio. Collegali allo strategico corretto oppure eliminali se sono doppioni.")
+          ),
+          h("div",{style:{padding:"8px 14px"}},svcOrphans.map(function(o){return oprRow(o,orphanReason(o))}))
+        ):null,
 
         h("button",{onClick:newStr,style:{width:"100%",padding:"12px",background:"#0066cc",color:"#fff",border:"none",borderRadius:4,fontWeight:700,fontSize:14,cursor:"pointer",marginTop:8}},"+  Nuovo Obiettivo Strategico")
       ):null,
@@ -4714,6 +4795,7 @@ function App(){
             h("button",{onClick:function(){window._exportPacchetto();setTimeout(function(){window._exportPDFweb()},500)},style:{padding:"6px 12px",background:"#8e44ad",color:"#fff",border:"none",borderRadius:4,fontWeight:600,cursor:"pointer",fontSize:11}},"PDF Web"),
             h("button",{onClick:function(){window._exportAssessmentPDF(false)},title:"Scarica un unico PDF con SOLO le schede confermate o modificate e confermate",style:{padding:"6px 12px",background:"#00897b",color:"#fff",border:"none",borderRadius:4,fontWeight:600,cursor:"pointer",fontSize:11}},"PDF Assessment"),
             h("button",{onClick:function(){window._exportReport()},style:{padding:"6px 12px",background:"#b8860b",color:"#fff",border:"none",borderRadius:4,fontWeight:600,cursor:"pointer",fontSize:11}},"Report Excel"),
+            h("button",{onClick:function(){window._exportReport({assessment:true})},title:"Report Excel con la colonna Stato_Assessment: Confermato / Modificato e confermato / Nessun assessment",style:{padding:"6px 12px",background:"#00897b",color:"#fff",border:"none",borderRadius:4,fontWeight:600,cursor:"pointer",fontSize:11}},"Report Assessment"),
             h("button",{onClick:function(){var n=window._repairStratRefs();if(n)setSubs(window._SUBS.slice())},title:"Riallinea la denominazione dell'obiettivo strategico su tutti gli operativi collegati",style:{padding:"6px 12px",background:"#5c6f82",color:"#fff",border:"none",borderRadius:4,fontWeight:600,cursor:"pointer",fontSize:11}},"Allinea Rif. STR"),
             nFailed>0?h("button",{onClick:function(){var n=window._retryFailedOps();if(n)flash("Reinvio di "+n+" salvataggi in corso...")},title:"Alcuni salvataggi non sono arrivati al cloud: reinvia",style:{padding:"6px 12px",background:"#e67e22",color:"#fff",border:"2px solid #b8860b",borderRadius:4,fontWeight:700,cursor:"pointer",fontSize:11}},"\u21BB Reinvia al cloud ("+nFailed+")"):null,
             h("button",{onClick:function(){window._recover()},style:{padding:"8px 16px",background:"#d9364f",color:"#fff",border:"none",borderRadius:4,fontWeight:600,cursor:"pointer",fontSize:12}},"Recupera Dati")
